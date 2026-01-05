@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CyberSudoku Pro V14</title>
+    <style>
+        :root {
+            --bg-color: #050505;
+            --term-green: #00ff41;
+            --user-cyan: #00e5ff;
+            --match-yellow: #ffcc00;
+            --error-red: #ff3e3e;
+            --cell-border: #1a1a1a;
+            --block-border: rgba(0, 255, 65, 0.4); 
+            --highlight: #162d16; 
+            --selected-cell: #001a1a;
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+        body { 
+            font-family: 'Courier New', monospace; 
+            background: var(--bg-color); color: var(--term-green); 
+            margin: 0; display: flex; flex-direction: column; 
+            align-items: center; justify-content: center; min-height: 100vh;
+            overflow: hidden;
+        }
+
+        #matrix-canvas {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; z-index: 99; display: none;
+        }
+
+        #menu-screen { display: flex; flex-direction: column; align-items: center; gap: 40px; }
+        #game-screen { display: none; flex-direction: column; align-items: center; width: 100%; }
+
+        #overlay {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9); z-index: 100; flex-direction: column;
+            align-items: center; justify-content: center; text-align: center;
+        }
+
+        .title { font-size: 1.6rem; letter-spacing: 4px; text-shadow: 0 0 8px var(--term-green); margin-bottom: 20px; }
+
+        #grid-container {
+            width: 94vw; max-width: 400px; aspect-ratio: 1;
+            border: 3px solid var(--block-border); background: var(--block-border);
+            margin-bottom: 15px;
+        }
+
+        #grid { display: grid; grid-template-columns: repeat(9, 1fr); width: 100%; height: 100%; }
+
+        .cell { 
+            background: var(--bg-color); display: flex; align-items: center; justify-content: center; 
+            font-size: clamp(1.1rem, 5.5vw, 1.5rem); font-weight: bold; cursor: pointer;
+            border: 1px solid var(--cell-border);
+        }
+
+        .cell:nth-child(3n) { border-right: 3px solid var(--block-border); }
+        .cell:nth-child(9n) { border-right: 1px solid var(--cell-border); }
+        .cell:nth-child(n+19):nth-child(-n+27), .cell:nth-child(n+46):nth-child(-n+54) { border-bottom: 3px solid var(--block-border); }
+
+        .cell.fixed { color: var(--term-green); }
+        .cell.user-val { color: var(--user-cyan) !important; text-shadow: 0 0 5px rgba(0, 229, 255, 0.5); }
+        .cell.match-number { color: var(--match-yellow) !important; text-shadow: 0 0 8px var(--match-yellow); }
+        .cell.error { color: var(--error-red) !important; text-shadow: 0 0 8px var(--error-red); }
+        .cell.highlight-axis { background: var(--highlight) !important; }
+        .cell.selected { background: var(--selected-cell) !important; outline: 3px solid var(--user-cyan); z-index: 10; }
+
+        #numpad { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; width: 94vw; max-width: 400px; margin-bottom: 20px; }
+        .num-btn { 
+            padding: 14px 0; background: #111; color: var(--term-green); border: 1px solid #333;
+            font-size: 1.4rem; font-weight: bold; border-radius: 10px; box-shadow: 0 4px 0 #000; transition: 0.1s;
+        }
+        .num-btn.completed { opacity: 0.15; pointer-events: none; }
+        .num-btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #000; }
+
+        .exit-link { 
+            color: var(--term-green); 
+            text-decoration: none; 
+            font-size: 0.8rem; 
+            letter-spacing: 2px; 
+            opacity: 0.6; 
+            cursor: pointer;
+            padding: 10px;
+        }
+        .exit-link:hover { opacity: 1; }
+
+        .main-btn {
+            background: #111; color: var(--term-green); border: 2px solid var(--term-green);
+            padding: 15px 40px; border-radius: 10px; box-shadow: 0 5px 0 #000; cursor: pointer; margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="matrix-canvas"></canvas>
+
+    <div id="overlay">
+        <h1 id="status-text"></h1>
+        <button id="ok-btn" class="main-btn" style="display:none" onclick="location.reload()">REBOOT SYSTEM</button>
+    </div>
+
+    <div id="menu-screen">
+        <div class="title">&lt; CyberSudoku &gt;</div>
+        <div id="level-selector" style="display:flex; gap:20px; font-size:1.4rem; margin-bottom:30px;">
+            <span onclick="changeLevel(-1)" style="cursor:pointer; padding: 5px;">&lt;</span>
+            <span id="level-display" style="color:var(--match-yellow); width: 100px; text-align: center;">Easy</span>
+            <span onclick="changeLevel(1)" style="cursor:pointer; padding: 5px;">&gt;</span>
+        </div>
+        <button class="main-btn" onclick="startGame()">PLAY</button>
+    </div>
+
+    <div id="game-screen">
+        <div class="title" style="font-size: 0.8rem;">&lt; SESSION_ACTIVE &gt;</div>
+        <div id="grid-container"><div id="grid"></div></div>
+        <div id="numpad">
+            <button class="num-btn" data-val="1" onclick="inputValue(1)">1</button>
+            <button class="num-btn" data-val="2" onclick="inputValue(2)">2</button>
+            <button class="num-btn" data-val="3" onclick="inputValue(3)">3</button>
+            <button class="num-btn" data-val="4" onclick="inputValue(4)">4</button>
+            <button class="num-btn" data-val="5" onclick="inputValue(5)">5</button>
+            <button class="num-btn" data-val="6" onclick="inputValue(6)">6</button>
+            <button class="num-btn" data-val="7" onclick="inputValue(7)">7</button>
+            <button class="num-btn" data-val="8" onclick="inputValue(8)">8</button>
+            <button class="num-btn" data-val="9" onclick="inputValue(9)">9</button>
+            <button class="num-btn" style="color:var(--error-red)" onclick="inputValue('')">X</button>
+        </div>
+        <div class="exit-link" onclick="location.reload()">[ EXIT_TERMINAL ]</div>
+    </div>
+
+    <script>
+        const levels = ["Easy", "Medium", "Hard", "Expert"];
+        const diffs = { "Easy": 30, "Medium": 45, "Hard": 55, "Expert": 62 };
+        let currentLvl = 0, selectedIdx = null; 
+        
+        const sol = [
+            5,3,4,6,7,8,9,1,2, 6,7,2,1,9,5,3,4,8, 1,9,8,3,4,2,5,6,7,
+            8,5,9,7,6,1,4,2,3, 4,2,6,8,5,3,7,9,1, 7,1,3,9,2,4,8,5,6,
+            9,6,1,5,3,7,2,8,4, 2,8,7,4,1,9,6,3,5, 3,4,5,2,8,6,1,7,9
+        ];
+
+        function changeLevel(d) {
+            currentLvl = (currentLvl + d + 4) % 4;
+            document.getElementById('level-display').innerText = levels[currentLvl];
+        }
+
+        function startGame() {
+            document.getElementById('menu-screen').style.display = 'none';
+            document.getElementById('game-screen').style.display = 'flex';
+            const grid = document.getElementById('grid');
+            grid.innerHTML = '';
+            let hidden = new Set();
+            while(hidden.size < diffs[levels[currentLvl]]) hidden.add(Math.floor(Math.random()*81));
+
+            for(let i=0; i<81; i++) {
+                let c = document.createElement('div');
+                c.className = 'cell';
+                c.dataset.index = i;
+                c.dataset.row = Math.floor(i/9);
+                c.dataset.col = i%9;
+                if(!hidden.has(i)) { c.innerText = sol[i]; c.classList.add('fixed'); }
+                c.onclick = () => selectCell(i);
+                grid.appendChild(c);
+            }
+            updateButtons();
+        }
+
+        function selectCell(idx) {
+            selectedIdx = idx;
+            const cells = document.querySelectorAll('.cell');
+            const target = cells[idx];
+            cells.forEach(c => {
+                c.classList.remove('selected', 'highlight-axis', 'match-number');
+                if(c.dataset.row == target.dataset.row || c.dataset.col == target.dataset.col) c.classList.add('highlight-axis');
+                if(target.innerText && c.innerText == target.innerText) c.classList.add('match-number');
+            });
+            target.classList.add('selected');
+        }
+
+        function inputValue(n) {
+            if(selectedIdx == null) return;
+            const target = document.querySelector(`.cell[data-index="${selectedIdx}"]`);
+            if(target.classList.contains('fixed')) return;
+            target.innerText = n;
+            n === '' ? target.classList.remove('user-val') : target.classList.add('user-val');
+            target.classList.remove('error');
+            selectCell(selectedIdx);
+            updateButtons();
+            checkComplete();
+        }
+
+        function updateButtons() {
+            const cells = Array.from(document.querySelectorAll('.cell'));
+            for(let n=1; n<=9; n++) {
+                const count = cells.filter(c => c.innerText == n).length;
+                const btn = document.querySelector(`.num-btn[data-val="${n}"]`);
+                count >= 9 ? btn.classList.add('completed') : btn.classList.remove('completed');
+            }
+        }
+
+        function startMatrixEffect(callback) {
+            const canvas = document.getElementById('matrix-canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.style.display = 'block';
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+
+            const characters = "01ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789$+-*/=%#&_";
+            const fontSize = 16;
+            const columns = canvas.width / fontSize;
+            const drops = [];
+            for (let i = 0; i < columns; i++) drops[i] = 1;
+
+            let startTime = Date.now();
+
+            function draw() {
+                ctx.fillStyle = "rgba(0, 0, 0, 0.05)";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = "#00ff41";
+                ctx.font = fontSize + "px monospace";
+
+                for (let i = 0; i < drops.length; i++) {
+                    const text = characters.charAt(Math.floor(Math.random() * characters.length));
+                    ctx.fillText(text, i * fontSize, drops[i] * fontSize);
+                    if (drops[i] * fontSize > canvas.height && Math.random() > 0.975) drops[i] = 0;
+                    drops[i]++;
+                }
+
+                if (Date.now() - startTime < 3000) {
+                    requestAnimationFrame(draw);
+                } else {
+                    canvas.style.display = 'none';
+                    callback();
+                }
+            }
+            draw();
+        }
+
+        function checkComplete() {
+            const cells = Array.from(document.querySelectorAll('.cell'));
+            if(cells.some(c => c.innerText === "")) return;
+
+            let gridValues = [];
+            for(let i=0; i<9; i++) {
+                gridValues[i] = cells.slice(i*9, i*9+9).map(c => parseInt(c.innerText));
+            }
+
+            let errors = new Set();
+            for(let i=0; i<9; i++) {
+                let row = {}, col = {};
+                for(let j=0; j<9; j++) {
+                    let rv = gridValues[i][j];
+                    if(row[rv]) { row[rv].push(i*9+j); } else { row[rv] = [i*9+j]; }
+                    let cv = gridValues[j][i];
+                    if(col[cv]) { col[cv].push(j*9+i); } else { col[cv] = [j*9+i]; }
+                }
+                Object.values(row).forEach(v => { if(v.length > 1) v.forEach(idx => errors.add(idx)); });
+                Object.values(col).forEach(v => { if(v.length > 1) v.forEach(idx => errors.add(idx)); });
+            }
+
+            for(let b=0; b<9; b++) {
+                let block = {}, rStart = Math.floor(b/3)*3, cStart = (b%3)*3;
+                for(let i=0; i<3; i++) {
+                    for(let j=0; j<3; j++) {
+                        let idx = (rStart+i)*9 + (cStart+j);
+                        let val = cells[idx].innerText;
+                        if(block[val]) { block[val].push(idx); } else { block[val] = [idx]; }
+                    }
+                }
+                Object.values(block).forEach(v => { if(v.length > 1) v.forEach(idx => errors.add(idx)); });
+            }
+
+            if(errors.size === 0) {
+                startMatrixEffect(() => {
+                    const overlay = document.getElementById('overlay');
+                    const status = document.getElementById('status-text');
+                    overlay.style.display = 'flex';
+                    status.innerText = "SESSION COMPLETED\nSYSTEM SECURE";
+                    status.style.color = "var(--term-green)";
+                    document.getElementById('ok-btn').style.display = 'block';
+                });
+            } else {
+                const overlay = document.getElementById('overlay');
+                const status = document.getElementById('status-text');
+                overlay.style.display = 'flex';
+                status.innerText = "SESSION ERROR\nRULE VIOLATION DETECTED";
+                status.style.color = "var(--error-red)";
+                setTimeout(() => {
+                    overlay.style.display = 'none';
+                    errors.forEach(idx => cells[idx].classList.add('error'));
+                }, 2000);
+            }
+        }
+    </script>
+</body>
+</html>
